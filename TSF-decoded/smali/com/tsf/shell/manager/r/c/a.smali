@@ -61,7 +61,7 @@
 .end method
 
 .method public static a(Landroid/content/pm/ActivityInfo;)Landroid/graphics/Bitmap;
-    .locals 2
+    .locals 4
 
     .prologue
     .line 334
@@ -108,6 +108,66 @@
 
     .line 344
     :cond_0
+    :try_start_1
+    sget-object v0, Lcom/tsf/shell/manager/r/c/a;->a:Landroid/content/pm/PackageManager;
+
+    if-nez v0, :cond_pm_ready
+
+    invoke-static {}, Lcom/censivn/C3DEngine/a;->d()Landroid/content/Context;
+
+    move-result-object v0
+
+    invoke-virtual {v0}, Landroid/content/Context;->getPackageManager()Landroid/content/pm/PackageManager;
+
+    move-result-object v0
+
+    sput-object v0, Lcom/tsf/shell/manager/r/c/a;->a:Landroid/content/pm/PackageManager;
+
+    :cond_pm_ready
+    invoke-virtual {p0, v0}, Landroid/content/pm/ActivityInfo;->loadIcon(Landroid/content/pm/PackageManager;)Landroid/graphics/drawable/Drawable;
+
+    move-result-object v0
+
+    if-eqz v0, :fallback_default
+
+    invoke-virtual {v0}, Landroid/graphics/drawable/Drawable;->getIntrinsicWidth()I
+
+    move-result v1
+
+    if-lez v1, :fallback_width
+
+    goto :fallback_height
+
+    :fallback_width
+    const/16 v1, 0x60
+
+    :fallback_height
+    invoke-virtual {v0}, Landroid/graphics/drawable/Drawable;->getIntrinsicHeight()I
+
+    move-result v2
+
+    if-lez v2, :fallback_height_default
+
+    goto :fallback_convert
+
+    :fallback_height_default
+    const/16 v2, 0x60
+
+    :fallback_convert
+    invoke-static {v0, v1, v2}, Lcom/tsf/shell/utils/x;->a(Landroid/graphics/drawable/Drawable;II)Landroid/graphics/Bitmap;
+
+    move-result-object v0
+
+    if-eqz v0, :fallback_default
+
+    goto :goto_1
+    :try_end_1
+    .catch Ljava/lang/Exception; {:try_start_1 .. :try_end_1} :catch_1
+
+    :catch_1
+    move-exception v0
+
+    :fallback_default
     invoke-static {}, Lcom/tsf/shell/manager/r/c/a;->a()Landroid/graphics/Bitmap;
 
     move-result-object v0
