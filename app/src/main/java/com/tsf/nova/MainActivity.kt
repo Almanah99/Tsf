@@ -523,7 +523,7 @@ class MainActivity : Activity() {
                     startDragAndDrop(clip, View.DragShadowBuilder(this), null, 0)
                     return@setOnLongClickListener true
                 }
-                val actions = mutableListOf("Открыть", "Закрепить на странице 1", "Закрепить на странице 2", "Закрепить на странице 3")
+                val actions = mutableListOf("Открыть", "Закрепить на странице 1", "Закрепить на странице 2", "Закрепить на странице 3", "Перетащить на рабочий стол")
                 if (homeAppKeys.contains(appKey(app))) actions.add("Убрать с рабочего стола")
                 actions.add("Информация о приложении")
                 android.app.AlertDialog.Builder(this@MainActivity).setTitle(app.label)
@@ -533,6 +533,10 @@ class MainActivity : Activity() {
                             "Закрепить на странице 1" -> addAppToPage(app, 0)
                             "Закрепить на странице 2" -> addAppToPage(app, 1)
                             "Закрепить на странице 3" -> addAppToPage(app, 2)
+                            "Перетащить на рабочий стол" -> {
+                                val clip = ClipData.newPlainText("TSF Nova app", appKey(app))
+                                box.startDragAndDrop(clip, View.DragShadowBuilder(box), null, 0)
+                            }
                             "Убрать с рабочего стола" -> removeAppFromHome(app)
                             "Информация о приложении" -> runCatching {
                                 startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
