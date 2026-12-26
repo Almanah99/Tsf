@@ -579,7 +579,14 @@ class MainActivity : Activity() {
                 renderHomePage(false)
                 if (drawerOpen) renderDrawer(search.text?.toString().orEmpty())
                 dialog.dismiss()
-                Toast.makeText(this, if (iconPackPackage == null) "Системные икон    private fun showHomeContextMenu() {
+                Toast.makeText(this, if (iconPackPackage == null) "Системные иконки включены" else "Набор иконок применён", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .setNeutralButton("Обои") { _, _ -> chooseWallpaper() }
+            .show()
+    }
+
+    private fun showHomeContextMenu() {
         if (root.findViewWithTag<View>("nova_radial_menu") != null) return
         val accent = getSharedPreferences("nova", MODE_PRIVATE)
             .getInt("accent_color", Color.rgb(55, 125, 255))
@@ -730,13 +737,6 @@ class MainActivity : Activity() {
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(Color.rgb(13, 20, 39), color, Color.rgb(13, 18, 35))
         )
-    }sDialog()
-                    1 -> pickWidget()
-                    2 -> showThemePicker()
-                    3 -> chooseWallpaper()
-                    4 -> showLauncherSettings()
-                }
-            }.show()
     }
 
     private fun showAddAppsDialog() {
