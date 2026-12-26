@@ -80,7 +80,7 @@ class MainActivity : Activity() {
             text = "Приложения"; textSize = 25f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(-1,dp(48)))
         search = EditText(this).apply {
-            hint = "Поиск приложений"; setHintTextColor(Color.LTGRAY); setTextColor(Color.WHITE); textSize = 16f; singleLine = true
+            hint = "Поиск приложений"; setHintTextColor(Color.LTGRAY); setTextColor(Color.WHITE); textSize = 16f; setSingleLine(true)
             background = rounded(Color.argb(45,255,255,255),18); setPadding(dp(16),0,dp(16),0)
         }
         drawerLayer.addView(search, LinearLayout.LayoutParams(-1,dp(50)).apply { bottomMargin = dp(12) })
