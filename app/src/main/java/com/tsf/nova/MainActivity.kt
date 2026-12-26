@@ -102,6 +102,7 @@ class MainActivity : Activity() {
     private var apps: List<AppEntry> = emptyList()
     private var drawerOpen = false
     private var currentPage = 0
+    private var pageAnimationDirection = 1
     private val pageCount = 3
     private var homeAppKeys: MutableList<String> = mutableListOf()
     private var dockAppKeys: MutableList<String> = mutableListOf()
@@ -141,6 +142,8 @@ class MainActivity : Activity() {
     private fun renderDock() {
         val dock = homeLayer.getChildAt(homeLayer.childCount - 1) as? LinearLayout ?: return
         dock.removeAllViews()
+        val accent = getSharedPreferences("nova", MODE_PRIVATE).getInt("accent_color", Color.rgb(55, 125, 255))
+        dock.background = rounded(Color.argb(75, Color.red(accent), Color.green(accent), Color.blue(accent)), 28)
         dockAppKeys.mapNotNull { key -> apps.firstOrNull { appKey(it) == key } }.forEach {
             dock.addView(appTile(it, false), LinearLayout.LayoutParams(0, dp(64), 1f))
         }
@@ -574,18 +577,123 @@ class MainActivity : Activity() {
                 renderHomePage(false)
                 if (drawerOpen) renderDrawer(search.text?.toString().orEmpty())
                 dialog.dismiss()
-                Toast.makeText(this, if (iconPackPackage == null) "Системные иконки включены" else "Набор иконок применён", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (iconPackPackage == null) "Системные икон    private fun showHomeContextMenu() {
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(190, 5, 8, 18))
+            isClickable = true
+            setOnClickListener { root.removeView(this) }
+        }
+        val menu = FrameLayout(this)
+        val menuSize = dp(292)
+        val menuParams = FrameLayout.LayoutParams(menuSize, menuSize, Gravity.CENTER)
+        overlay.addView(menu, menuParams)
+
+        val actions = listOf(
+            Triple("Приложения", "＋", { showAddAppsDialog() }),
+            Triple("Виджеты", "▦", { pickWidget() }),
+            Triple("Папки", "▤", { showFoldersManager() }),
+            Triple("Цвета", "◉", { showColorPicker() }),
+            Triple("Обои", "▧", { chooseWallpaper() }),
+            Triple("Настройки", "⚙", { showLauncherSettings() })
+        )
+        val radius = dp(104).toFloat()
+        actions.forEachIndexed { index, item ->
+            val angle = Math.toRadians((-90.0 + index * 60.0))
+            val button = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = rounded(Color.argb(225, 40, 51, 83), 38)
+                elevation = dp(8).toFloat()
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                isClickable = true
+                setOnClickListener {
+                    root.removeView(overlay)
+                    item.third.invoke()
+                }
+                addView(TextView(this@MainActivity).apply {
+                    text = item.second
+                    textSize = 25f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                }, LinearLayout.LayoutParams(-1, dp(34)))
+                addView(TextView(this@MainActivity).apply {
+                    text = item.first
+                    textSize = 9.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                }, LinearLayout.LayoutParams(-1, dp(22)))
             }
-            .setNegativeButton("Закрыть", null)
-            .setNeutralButton("Обои") { _, _ -> chooseWallpaper() }
-            .show()
+            val size = dp(76)
+            menu.addView(button, FrameLayout.LayoutParams(size, size, Gravity.CENTER).apply {
+                leftMargin = (kotlin.math.cos(angle) * radius).toInt()
+                topMargin = (kotlin.math.sin(angle) * radius).toInt()
+            })
+        }
+        val center = TextView(this).apply {
+            text = "TSF\nNOVA"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.rgb(26, 34, 58), 50)
+            elevation = dp(10).toFloat()
+            isClickable = true
+            setOnClickListener { root.removeView(overlay) }
+        }
+        menu.addView(center, FrameLayout.LayoutParams(dp(88), dp(88), Gravity.CENTER))
+        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        menu.scaleX = .82f
+        menu.scaleY = .82f
+        menu.alpha = 0f
+        menu.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
-    private fun showHomeContextMenu() {
-        val actions = arrayOf("Добавить приложения", "Добавить виджет", "Темы и иконки", "Обои", "Настройки TSF Nova")
-        android.app.AlertDialog.Builder(this).setTitle("Рабочий стол")
-            .setItems(actions) { _, which ->
-                when (which) {
-                    0 -> showAddAppsDialog()
+
+    private fun showFoldersManager() {
+        val ids = homeFolders.keys.toList()
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "На рабочем столе пока нет папок", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = ids.map { homeFolderNames[it] ?: "Папка" }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Папки рабочего стола")
+            .setItems(labels) { _, which ->
+                val id = ids[which]
+                android.app.AlertDialog.Builder(this).setTitle(labels[which])
+                    .setItems(arrayOf("Открыть", "Переименовать", "Разобрать папку")) { _, action ->
+                        when (action) {
+                            0 -> showFolder(id)
+                            1 -> renameFolder(id)
+                            2 -> dissolveFolder(id)
+                        }
+                    }.show()
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showColorPicker() {
+        val colors = intArrayOf(
+            Color.rgb(55, 125, 255), Color.rgb(0, 190, 170),
+            Color.rgb(160, 95, 255), Color.rgb(245, 125, 55),
+            Color.rgb(225, 75, 125), Color.rgb(235, 195, 65)
+        )
+        val names = arrayOf("Синий", "Бирюзовый", "Фиолетовый", "Оранжевый", "Розовый", "Золотой")
+        android.app.AlertDialog.Builder(this).setTitle("Цвет оформления")
+            .setItems(names) { _, which ->
+                getSharedPreferences("nova", MODE_PRIVATE).edit().putInt("accent_color", colors[which]).apply()
+                applyAccentColor()
+                renderDock()
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun applyAccentColor() {
+        if (!::root.isInitialized) return
+        val color = getSharedPreferences("nova", MODE_PRIVATE).getInt("accent_color", Color.rgb(55, 125, 255))
+        root.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(13, 20, 39), color, Color.rgb(13, 18, 35))
+        )
+    }sDialog()
                     1 -> pickWidget()
                     2 -> showThemePicker()
                     3 -> chooseWallpaper()
@@ -781,14 +889,19 @@ class MainActivity : Activity() {
             })
         }
         if (animate) {
-            homeGrid.animate().cancel()
-            homeGrid.rotationY = 0f
-            homeGrid.translationX = dp(if (currentPage == 0) 22 else -22).toFloat()
-            homeGrid.alpha = .72f
-            homeGrid.animate()
+            homeLayer.animate().cancel()
+            val width = (root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
+            homeLayer.translationX = width * 0.32f * pageAnimationDirection
+            homeLayer.alpha = .78f
+            homeLayer.animate()
                 .translationX(0f)
                 .alpha(1f)
-                .setDuration(170)
+                .setDuration(320)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                .withEndAction {
+                    homeLayer.translationX = 0f
+                    homeLayer.alpha = 1f
+                }
                 .start()
         }
     }
@@ -796,6 +909,7 @@ class MainActivity : Activity() {
     private fun changePage(direction: Int) {
         val next = (currentPage + direction).coerceIn(0, pageCount - 1)
         if (next == currentPage) return
+        pageAnimationDirection = direction
         currentPage = next
         getSharedPreferences("nova", MODE_PRIVATE).edit().putInt("home_page", currentPage).apply()
         renderHomePage(true)
