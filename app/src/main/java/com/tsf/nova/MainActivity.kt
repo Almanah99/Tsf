@@ -1,6 +1,8 @@
 package com.tsf.nova
 
 import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.content.ComponentName
 import android.content.ClipData
@@ -79,6 +81,13 @@ class MainActivity : Activity() {
     private lateinit var drawerLayer: LinearLayout
     private lateinit var drawerGrid: GridLayout
     private lateinit var homeGrid: GridLayout
+    private lateinit var widgetContainer: LinearLayout
+    private lateinit var appWidgetHost: AppWidgetHost
+    private val appWidgetManager by lazy { AppWidgetManager.getInstance(this) }
+    private val widgetHostId = 0x534E
+    private val requestPickWidget = 910
+    private val requestConfigureWidget = 911
+    private var configuringWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     private lateinit var pageDots: LinearLayout
     private lateinit var search: EditText
     private var apps: List<AppEntry> = emptyList()
@@ -224,10 +233,112 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         currentPage = getSharedPreferences("nova", MODE_PRIVATE).getInt("home_page", 0).coerceIn(0, pageCount - 1)
         iconPackPackage = getSharedPreferences("nova", MODE_PRIVATE).getString("icon_pack", null)
+        appWidgetHost = AppWidgetHost(this, widgetHostId)
         loadApps()
         loadHomeApps()
         buildInterface()
         applySavedWallpaper()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { appWidgetHost.startListening() }
+        if (::widgetContainer.isInitialized) renderWidgets()
+    }
+
+    override fun onStop() {
+        runCatching { appWidgetHost.stopListening() }
+        super.onStop()
+    }
+
+    private fun widgetsForPage(page: Int): MutableSet<String> {
+        val prefs = getSharedPreferences("nova", MODE_PRIVATE)
+        return prefs.getStringSet("widgets_page_$page", emptySet()).orEmpty().toMutableSet()
+    }
+
+    private fun saveWidgetsForPage(page: Int, ids: Set<String>) {
+        getSharedPreferences("nova", MODE_PRIVATE).edit()
+            .putStringSet("widgets_page_$page", ids.toSet()).apply()
+    }
+
+    private fun pickWidget() {
+        val id = appWidgetHost.allocateAppWidgetId()
+        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+        runCatching { startActivityForResult(intent, requestPickWidget) }
+            .onFailure {
+                appWidgetHost.deleteAppWidgetId(id)
+                Toast.makeText(this, "Не удалось открыть выбор виджетов", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    private fun finishWidgetSetup(widgetId: Int) {
+        val info = appWidgetManager.getAppWidgetInfo(widgetId)
+        if (info == null) {
+            appWidgetHost.deleteAppWidgetId(widgetId)
+            return
+        }
+        if (info.configure != null) {
+            configuringWidgetId = widgetId
+            runCatching {
+                startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
+                    .setComponent(info.configure)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId), requestConfigureWidget)
+            }.onFailure {
+                appWidgetHost.deleteAppWidgetId(widgetId)
+                configuringWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+                Toast.makeText(this, "Не удалось настроить виджет", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            addWidgetToCurrentPage(widgetId)
+        }
+    }
+
+    private fun addWidgetToCurrentPage(widgetId: Int) {
+        val ids = widgetsForPage(currentPage)
+        ids.add(widgetId.toString())
+        saveWidgetsForPage(currentPage, ids)
+        renderWidgets()
+    }
+
+    private fun removeWidget(widgetId: Int) {
+        val ids = widgetsForPage(currentPage)
+        ids.remove(widgetId.toString())
+        saveWidgetsForPage(currentPage, ids)
+        appWidgetHost.deleteAppWidgetId(widgetId)
+        renderWidgets()
+    }
+
+    private fun renderWidgets() {
+        if (!::widgetContainer.isInitialized) return
+        widgetContainer.removeAllViews()
+        widgetsForPage(currentPage).forEach { value ->
+            val id = value.toIntOrNull() ?: return@forEach
+            val info = appWidgetManager.getAppWidgetInfo(id) ?: return@forEach
+            runCatching {
+                val hostView = appWidgetHost.createView(this, id, info)
+                hostView.setAppWidget(id, info)
+                hostView.setPadding(dp(6), dp(4), dp(6), dp(4))
+                hostView.minimumHeight = dp(90)
+                hostView.setOnLongClickListener {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle(info.loadLabel(packageManager))
+                        .setItems(arrayOf("Настроить", "Удалить")) { _, which ->
+                            if (which == 0 && info.configure != null) {
+                                configuringWidgetId = id
+                                startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
+                                    .setComponent(info.configure)
+                                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id), requestConfigureWidget)
+                            } else if (which == 1) removeWidget(id)
+                        }.show()
+                    true
+                }
+                widgetContainer.addView(hostView, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(8)
+                })
+            }
+        }
+        widgetContainer.visibility = if (widgetContainer.childCount == 0) View.GONE else View.VISIBLE
     }
 
     private fun chooseWallpaper() {
@@ -240,6 +351,21 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestPickWidget) {
+            val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                ?: AppWidgetManager.INVALID_APPWIDGET_ID
+            if (resultCode == RESULT_OK && id != AppWidgetManager.INVALID_APPWIDGET_ID) finishWidgetSetup(id)
+            else if (id != AppWidgetManager.INVALID_APPWIDGET_ID) appWidgetHost.deleteAppWidgetId(id)
+            return
+        }
+        if (requestCode == requestConfigureWidget) {
+            val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, configuringWidgetId)
+                ?: configuringWidgetId
+            if (resultCode == RESULT_OK && id != AppWidgetManager.INVALID_APPWIDGET_ID) addWidgetToCurrentPage(id)
+            else if (id != AppWidgetManager.INVALID_APPWIDGET_ID) appWidgetHost.deleteAppWidgetId(id)
+            configuringWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            return
+        }
         if (requestCode == 901 && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             runCatching {
@@ -399,6 +525,23 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-1, dp(28)))
 
+        val widgetTools = TextView(this).apply {
+            text = "＋ ДОБАВИТЬ ВИДЖЕТ"
+            textSize = 11f
+            letterSpacing = .08f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            alpha = .85f
+            setPadding(0, dp(4), 0, dp(4))
+            setOnClickListener { pickWidget() }
+        }
+        homeLayer.addView(widgetTools, LinearLayout.LayoutParams(-1, dp(30)))
+        widgetContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        homeLayer.addView(widgetContainer, LinearLayout.LayoutParams(-1, -2))
+
         homeGrid = GridLayout(this).apply {
             columnCount = 4
             setOnDragListener { _, event ->
@@ -462,6 +605,7 @@ class MainActivity : Activity() {
 
     private fun renderHomePage(animate: Boolean) {
         homeGrid.removeAllViews()
+        renderWidgets()
         val pageItems = homeAppKeys.drop(currentPage * pageSize).take(pageSize)
         pageItems.forEach { key ->
             val tile = if (key.startsWith("folder:")) folderTile(key.removePrefix("folder:"))
