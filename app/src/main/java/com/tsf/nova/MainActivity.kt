@@ -502,6 +502,7 @@ class MainActivity : Activity() {
 
     private fun appTile(app: AppEntry, showLabel: Boolean, homeTile: Boolean = false): View {
         val box = LinearLayout(this).apply {
+            val tileView = this
             orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(3),dp(5),dp(3),dp(5))
             setOnClickListener { launch(app) }
             if (homeTile) setOnDragListener { _, event ->
@@ -535,7 +536,7 @@ class MainActivity : Activity() {
                             "Закрепить на странице 3" -> addAppToPage(app, 2)
                             "Перетащить на рабочий стол" -> {
                                 val clip = ClipData.newPlainText("TSF Nova app", appKey(app))
-                                box.startDragAndDrop(clip, View.DragShadowBuilder(box), null, 0)
+                                tileView.startDragAndDrop(clip, View.DragShadowBuilder(tileView), null, 0)
                             }
                             "Убрать с рабочего стола" -> removeAppFromHome(app)
                             "Информация о приложении" -> runCatching {
