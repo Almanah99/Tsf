@@ -86,6 +86,7 @@ class MainActivity : Activity() {
     private var currentPage = 0
     private val pageCount = 3
     private var homeAppKeys: MutableList<String> = mutableListOf()
+    private val homeFolders: MutableMap<String, MutableList<String>> = linkedMapOf()
 
     private fun appKey(app: AppEntry) = app.packageName + "/" + app.activityName
 
@@ -94,9 +95,92 @@ class MainActivity : Activity() {
     }
 
     private fun loadHomeApps() {
-        val saved = getSharedPreferences("nova", MODE_PRIVATE).getString("home_apps", null)
+        val prefs = getSharedPreferences("nova", MODE_PRIVATE)
+        homeFolders.clear()
+        runCatching {
+            val stored = org.json.JSONObject(prefs.getString("home_folders", "{}") ?: "{}")
+            stored.keys().forEach { id ->
+                val values = stored.optJSONArray(id) ?: return@forEach
+                val members = (0 until values.length()).mapNotNull { values.optString(it).takeIf(String::isNotBlank) }
+                    .filter { key -> apps.any { appKey(it) == key } }.distinct().toMutableList()
+                if (members.size >= 2) homeFolders[id] = members
+            }
+        }
+        val saved = prefs.getString("home_apps", null)
         homeAppKeys = if (saved == null) apps.take(pageCount * pageSize).map { appKey(it) }.toMutableList()
-            else saved.split("|").filter { key -> apps.any { appKey(it) == key } }.distinct().toMutableList()
+            else saved.split("|").filter { key ->
+                if (key.startsWith("folder:")) homeFolders.containsKey(key.removePrefix("folder:"))
+                else apps.any { appKey(it) == key }
+            }.distinct().toMutableList()
+    }
+
+    private fun saveHomeFolders() {
+        val stored = org.json.JSONObject()
+        homeFolders.forEach { (id, members) -> stored.put(id, org.json.JSONArray(members)) }
+        getSharedPreferences("nova", MODE_PRIVATE).edit().putString("home_folders", stored.toString()).apply()
+    }
+
+    private fun createFolder(firstKey: String, secondKey: String) {
+        if (firstKey == secondKey || firstKey.startsWith("folder:") || secondKey.startsWith("folder:")) return
+        val firstIndex = homeAppKeys.indexOf(firstKey)
+        if (firstIndex < 0 || !homeAppKeys.contains(secondKey)) return
+        val id = java.util.UUID.randomUUID().toString()
+        homeAppKeys.remove(firstKey)
+        homeAppKeys.remove(secondKey)
+        homeFolders[id] = mutableListOf(firstKey, secondKey)
+        homeAppKeys.add(firstIndex.coerceAtMost(homeAppKeys.size), "folder:" + id)
+        saveHomeFolders()
+        saveHomeApps()
+        renderHomePage(false)
+    }
+
+    private fun addToFolder(folderId: String, draggedKey: String) {
+        val members = homeFolders[folderId] ?: return
+        if (draggedKey.startsWith("folder:") || members.contains(draggedKey)) return
+        if (apps.any { appKey(it) == draggedKey }) {
+            homeAppKeys.remove(draggedKey)
+            members.add(draggedKey)
+            saveHomeFolders()
+            saveHomeApps()
+            renderHomePage(false)
+        }
+    }
+
+    private fun showFolder(folderId: String) {
+        val entries = homeFolders[folderId].orEmpty().mapNotNull { key -> apps.firstOrNull { appKey(it) == key } }
+        if (entries.isEmpty()) return
+        android.app.AlertDialog.Builder(this).setTitle("Папка")
+            .setItems(entries.map { it.label }.toTypedArray()) { _, which -> launch(entries[which]) }
+            .setPositiveButton("Закрыть", null).show()
+    }
+
+    private fun folderTile(folderId: String): View {
+        val members = homeFolders[folderId].orEmpty()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(3), dp(5), dp(3), dp(5))
+            setOnClickListener { showFolder(folderId) }
+            setOnDragListener { _, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
+                    DragEvent.ACTION_DROP -> {
+                        val key = event.clipData?.getItemAt(0)?.text?.toString()
+                        if (key != null) { addToFolder(folderId, key); true } else false
+                    }
+                    else -> true
+                }
+            }
+        }
+        box.addView(TextView(this).apply {
+            text = "▦"; textSize = 42f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            contentDescription = "Открыть папку"
+        }, LinearLayout.LayoutParams(dp(54), dp(48)))
+        box.addView(TextView(this).apply {
+            text = "Папка (" + members.size + ")"; textSize = 10.5f; gravity = Gravity.CENTER
+            maxLines = 1; setTextColor(Color.WHITE); setPadding(0, dp(5), 0, 0)
+        }, LinearLayout.LayoutParams(-1, dp(24)))
+        return box
     }
 
     private fun addAppToPage(app: AppEntry, page: Int) {
@@ -109,7 +193,17 @@ class MainActivity : Activity() {
     }
 
     private fun removeAppFromHome(app: AppEntry) {
-        homeAppKeys.remove(appKey(app))
+        val key = appKey(app)
+        homeAppKeys.remove(key)
+        homeFolders.entries.toList().forEach { (id, members) ->
+            members.remove(key)
+            if (members.size < 2) {
+                homeFolders.remove(id)
+                homeAppKeys.remove("folder:" + id)
+                homeAppKeys.addAll(members)
+            }
+        }
+        saveHomeFolders()
         saveHomeApps()
         renderHomePage(false)
     }
@@ -360,9 +454,11 @@ class MainActivity : Activity() {
 
     private fun renderHomePage(animate: Boolean) {
         homeGrid.removeAllViews()
-        val pageApps = homeAppKeys.drop(currentPage * pageSize).take(pageSize).mapNotNull { key -> apps.firstOrNull { appKey(it) == key } }
-        pageApps.forEach { app ->
-            homeGrid.addView(appTile(app, true, true), GridLayout.LayoutParams().apply {
+        val pageItems = homeAppKeys.drop(currentPage * pageSize).take(pageSize)
+        pageItems.forEach { key ->
+            val tile = if (key.startsWith("folder:")) folderTile(key.removePrefix("folder:"))
+                else apps.firstOrNull { appKey(it) == key }?.let { appTile(it, true, true) }
+            if (tile != null) homeGrid.addView(tile, GridLayout.LayoutParams().apply {
                 width = 0; height = dp(104); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
             })
         }
@@ -408,6 +504,19 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(3),dp(5),dp(3),dp(5))
             setOnClickListener { launch(app) }
+            if (homeTile) setOnDragListener { _, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
+                    DragEvent.ACTION_DROP -> {
+                        val draggedKey = event.clipData?.getItemAt(0)?.text?.toString()
+                        if (draggedKey != null && draggedKey != appKey(app)) {
+                            createFolder(appKey(app), draggedKey)
+                            true
+                        } else false
+                    }
+                    else -> true
+                }
+            }
             setOnLongClickListener {
                 if (homeTile) {
                     val clip = ClipData.newPlainText("TSF Nova app", appKey(app))
