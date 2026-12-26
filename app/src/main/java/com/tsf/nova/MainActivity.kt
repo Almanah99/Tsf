@@ -185,6 +185,14 @@ class MainActivity : Activity() {
 
     private fun addAppToPage(app: AppEntry, page: Int) {
         val key = appKey(app)
+        val targetStart = page * pageSize
+        val targetEnd = minOf(targetStart + pageSize, homeAppKeys.size)
+        val alreadyOnTarget = homeAppKeys.indexOf(key) in targetStart until targetEnd
+        val targetCount = homeAppKeys.subList(targetStart.coerceAtMost(homeAppKeys.size), targetEnd).size
+        if (!alreadyOnTarget && targetCount >= pageSize) {
+            Toast.makeText(this, "Страница заполнена", Toast.LENGTH_SHORT).show()
+            return
+        }
         homeAppKeys.remove(key)
         val end = minOf((page + 1) * pageSize, homeAppKeys.size)
         homeAppKeys.add(end, key)
