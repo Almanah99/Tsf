@@ -2,6 +2,9 @@ package com.tsf.nova
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ComponentName
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -66,6 +69,9 @@ private class LauncherFrameLayout(
 
 class MainActivity : Activity() {
     private data class AppEntry(val label: String, val packageName: String, val activityName: String, val icon: Drawable)
+    private data class IconPackEntry(val label: String, val packageName: String)
+    private var iconPackIcons: Map<String, Drawable> = emptyMap()
+    private var iconPackPackage: String? = null
     private lateinit var root: LauncherFrameLayout
     private lateinit var homeLayer: LinearLayout
     private lateinit var drawerLayer: LinearLayout
@@ -113,6 +119,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(12, 16, 29)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         currentPage = getSharedPreferences("nova", MODE_PRIVATE).getInt("home_page", 0).coerceIn(0, pageCount - 1)
+        iconPackPackage = getSharedPreferences("nova", MODE_PRIVATE).getString("icon_pack", null)
         loadApps()
         loadHomeApps()
         buildInterface()
@@ -169,14 +176,86 @@ class MainActivity : Activity() {
     }
 
     private fun loadApps() {
+        iconPackIcons = loadSelectedIconPack()
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         apps = packageManager.queryIntentActivities(intent, 0).mapNotNull { info ->
             val ai = info.activityInfo ?: return@mapNotNull null
             if (ai.packageName == packageName) return@mapNotNull null
-            runCatching { AppEntry(info.loadLabel(packageManager).toString(), ai.packageName, ai.name, info.loadIcon(packageManager)) }.getOrNull()
+            runCatching {
+                val key = ai.packageName + "/" + ai.name
+                AppEntry(info.loadLabel(packageManager).toString(), ai.packageName, ai.name, iconPackIcons[key] ?: info.loadIcon(packageManager))
+            }.getOrNull()
         }.distinctBy { it.packageName + "/" + it.activityName }.sortedBy { it.label.lowercase() }
     }
 
+    private val iconPackActions = listOf("com.novalauncher.THEME", "org.adw.launcher.THEMES", "com.anddoes.launcher.THEME", "com.gau.go.launcherex.theme", "com.teslacoilsw.launcher.THEME")
+
+    private fun discoverIconPacks(): List<IconPackEntry> {
+        val found = linkedMapOf<String, IconPackEntry>()
+        iconPackActions.forEach { action ->
+            packageManager.queryIntentActivities(Intent(action), 0).forEach packLoop@ { info ->
+                val ai = info.activityInfo ?: return@packLoop
+                val pkg = ai.packageName
+                if (pkg == packageName) return@packLoop
+                val label = runCatching { packageManager.getApplicationLabel(ai.applicationInfo).toString() }.getOrDefault(pkg)
+                found[pkg] = IconPackEntry(label, pkg)
+            }
+        }
+        return found.values.sortedBy { it.label.lowercase() }
+    }
+
+    private fun loadSelectedIconPack(): Map<String, Drawable> {
+        val pkg = iconPackPackage ?: return emptyMap()
+        return runCatching {
+            val packContext = createPackageContext(pkg, CONTEXT_IGNORE_SECURITY)
+            val resources = packContext.resources
+            val result = linkedMapOf<String, Drawable>()
+            val xmlId = resources.getIdentifier("appfilter", "xml", pkg)
+            val stream = if (xmlId != 0) resources.openRawResource(xmlId) else packContext.assets.open("appfilter.xml")
+            stream.use { input ->
+                val parser = Xml.newPullParser()
+                parser.setInput(input, "UTF-8")
+                var event = parser.eventType
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    if (event == XmlPullParser.START_TAG && parser.name.equals("item", true)) {
+                        val componentText = parser.getAttributeValue(null, "component")
+                        val drawableName = parser.getAttributeValue(null, "drawable")
+                        if (!componentText.isNullOrBlank() && !drawableName.isNullOrBlank()) {
+                            val flattened = componentText.removePrefix("ComponentInfo{").removeSuffix("}")
+                            val component = ComponentName.unflattenFromString(flattened)
+                            val drawableId = resources.getIdentifier(drawableName, "drawable", pkg)
+                            if (component != null && drawableId != 0) result[component.packageName + "/" + component.className] = resources.getDrawable(drawableId, packContext.theme)
+                        }
+                    }
+                    event = parser.next()
+                }
+            }
+            result
+        }.getOrElse {
+            iconPackPackage = null
+            getSharedPreferences("nova", MODE_PRIVATE).edit().remove("icon_pack").apply()
+            emptyMap()
+        }
+    }
+
+    private fun showThemePicker() {
+        val packs = discoverIconPacks()
+        val labels = listOf("Системные иконки (по умолчанию)") + packs.map { it.label }
+        val selected = packs.indexOfFirst { it.packageName == iconPackPackage } + 1
+        android.app.AlertDialog.Builder(this).setTitle("Темы и наборы иконок")
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, which ->
+                iconPackPackage = if (which == 0) null else packs[which - 1].packageName
+                getSharedPreferences("nova", MODE_PRIVATE).edit().putString("icon_pack", iconPackPackage).apply()
+                loadApps()
+                renderHomePage(false)
+                if (drawerOpen) renderDrawer(search.text?.toString().orEmpty())
+                dialog.dismiss()
+                Toast.makeText(this, if (iconPackPackage == null) "Системные иконки включены" else "Набор иконок применён", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .setNeutralButton("Обои") { _, _ -> chooseWallpaper() }
+            .show()
+    }
     private fun buildInterface() {
         root = LauncherFrameLayout(this) { dx, dy ->
             if (abs(dx) > abs(dy)) {
@@ -193,9 +272,10 @@ class MainActivity : Activity() {
 
         homeLayer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(48), dp(18), dp(18)) }
         homeLayer.addView(TextView(this).apply {
-            text = "TSF NOVA  ·  ОБОИ"; textSize = 13f; letterSpacing = .18f; setTextColor(Color.WHITE); alpha = .85f; gravity = Gravity.CENTER
-            contentDescription = "Выбрать обои"
-            setOnClickListener { chooseWallpaper() }
+            text = "TSF NOVA  ·  ТЕМЫ И ОБОИ"; textSize = 13f; letterSpacing = .12f; setTextColor(Color.WHITE); alpha = .85f; gravity = Gravity.CENTER
+            contentDescription = "Выбрать тему или обои"
+            setOnClickListener { showThemePicker() }
+            setOnLongClickListener { chooseWallpaper(); true }
         }, LinearLayout.LayoutParams(-1, dp(30)))
 
         homeLayer.addView(TextClock(this).apply {
