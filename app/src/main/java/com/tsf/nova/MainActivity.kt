@@ -123,7 +123,7 @@ class MainActivity : Activity() {
     private fun createFolder(firstKey: String, secondKey: String) {
         if (firstKey == secondKey || firstKey.startsWith("folder:") || secondKey.startsWith("folder:")) return
         val firstIndex = homeAppKeys.indexOf(firstKey)
-        if (firstIndex < 0 || !homeAppKeys.contains(secondKey)) return
+        if (firstIndex < 0 || apps.none { appKey(it) == secondKey }) return
         val id = java.util.UUID.randomUUID().toString()
         homeAppKeys.remove(firstKey)
         homeAppKeys.remove(secondKey)
