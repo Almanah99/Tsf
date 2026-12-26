@@ -588,27 +588,35 @@ class MainActivity : Activity() {
 
     private fun showHomeContextMenu() {
         if (root.findViewWithTag<View>("nova_radial_menu") != null) return
+
         val accent = getSharedPreferences("nova", MODE_PRIVATE)
             .getInt("accent_color", Color.rgb(55, 125, 255))
         val overlay = FrameLayout(this).apply {
             tag = "nova_radial_menu"
-            setBackgroundColor(Color.argb(178, 3, 7, 18))
+            setBackgroundColor(Color.argb(150, 3, 7, 18))
             isClickable = true
-            setOnClickListener { root.removeView(this) }
+            setOnClickListener { closeHomeContextMenu(this) }
         }
-        val menu = FrameLayout(this)
-        val menuSize = dp(316)
-        overlay.addView(menu, FrameLayout.LayoutParams(menuSize, menuSize, Gravity.CENTER))
 
-        val ring = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(48, Color.red(accent), Color.green(accent), Color.blue(accent)))
-                setStroke(dp(2), Color.argb(190, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        // TSF-style fan menu: a curved dock with actions distributed along an arc.
+        val panelHeight = dp(286)
+        val panel = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(34, 48, 78), Color.rgb(12, 19, 37))
+            ).apply {
+                cornerRadii = floatArrayOf(
+                    dp(150).toFloat(), dp(150).toFloat(),
+                    dp(150).toFloat(), dp(150).toFloat(),
+                    dp(26).toFloat(), dp(26).toFloat(),
+                    dp(26).toFloat(), dp(26).toFloat()
+                )
+                setStroke(dp(1), Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
-            elevation = dp(3).toFloat()
+            elevation = dp(18).toFloat()
+            clipToPadding = false
         }
-        menu.addView(ring, FrameLayout.LayoutParams(dp(238), dp(238), Gravity.CENTER))
+        overlay.addView(panel, FrameLayout.LayoutParams(-1, panelHeight, Gravity.BOTTOM))
 
         val actions = listOf(
             Triple("Приложения", "＋", { showAddAppsDialog() }),
@@ -618,80 +626,95 @@ class MainActivity : Activity() {
             Triple("Обои", "▧", { chooseWallpaper() }),
             Triple("Настройки", "⚙", { showLauncherSettings() })
         )
-        val radius = dp(112).toFloat()
+
+        val buttonSize = dp(66)
+        val radius = minOf(dp(154).toFloat(), resources.displayMetrics.widthPixels / 2f - buttonSize)
+            .coerceAtLeast(dp(92).toFloat())
         actions.forEachIndexed { index, item ->
-            val angle = Math.toRadians((-90.0 + index * 60.0))
+            val angle = Math.toRadians(200.0 + index * 28.0)
             val button = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(
-                        Color.rgb(55, 72, 112),
-                        Color.rgb(24, 34, 60)
-                    )
+                    intArrayOf(Color.rgb(74, 94, 139), Color.rgb(23, 34, 59))
                 ).apply {
                     shape = GradientDrawable.OVAL
-                    setStroke(dp(1), Color.argb(190, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                    setStroke(dp(1), Color.argb(210, Color.red(accent), Color.green(accent), Color.blue(accent)))
                 }
-                elevation = dp(9).toFloat()
+                elevation = dp(8).toFloat()
                 isClickable = true
                 isFocusable = true
+                contentDescription = item.first
                 setOnClickListener {
-                    root.removeView(overlay)
+                    closeHomeContextMenu(overlay)
                     item.third.invoke()
                 }
                 addView(TextView(this@MainActivity).apply {
                     text = item.second
-                    textSize = 25f
+                    textSize = 23f
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
                     typeface = Typeface.DEFAULT_BOLD
-                }, LinearLayout.LayoutParams(-1, dp(36)))
+                }, LinearLayout.LayoutParams(-1, dp(34)))
                 addView(TextView(this@MainActivity).apply {
                     text = item.first
-                    textSize = 9f
+                    textSize = 8.5f
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
                     maxLines = 1
-                }, LinearLayout.LayoutParams(-1, dp(20)))
+                }, LinearLayout.LayoutParams(-1, dp(18)))
             }
-            val size = dp(82)
-            menu.addView(button, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            panel.addView(button, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
             button.translationX = (kotlin.math.cos(angle) * radius).toFloat()
-            button.translationY = (kotlin.math.sin(angle) * radius).toFloat()
-            button.scaleX = .72f
-            button.scaleY = .72f
+            button.translationY = (kotlin.math.sin(angle) * radius - dp(38)).toFloat()
+            button.scaleX = .65f
+            button.scaleY = .65f
             button.alpha = 0f
-            button.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                .setStartDelay(index * 24L).setDuration(220)
-                .setInterpolator(android.view.animation.OvershootInterpolator(0.8f)).start()
+            button.animate()
+                .translationX((kotlin.math.cos(angle) * radius * .94f).toFloat())
+                .translationY((kotlin.math.sin(angle) * radius * .94f - dp(38)).toFloat())
+                .scaleX(1f).scaleY(1f).alpha(1f)
+                .setStartDelay(index * 28L)
+                .setDuration(260)
+                .setInterpolator(android.view.animation.OvershootInterpolator(0.75f))
+                .start()
         }
 
         val center = TextView(this).apply {
-            text = "TSF\nNOVA"
-            textSize = 13f
+            text = "TSF"
+            textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(38, 53, 86), Color.rgb(15, 23, 43))
+                intArrayOf(Color.rgb(55, 125, 255), Color.rgb(20, 42, 82))
             ).apply {
                 shape = GradientDrawable.OVAL
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(12).toFloat()
             isClickable = true
-            setOnClickListener { root.removeView(overlay) }
+            contentDescription = "Закрыть меню"
+            setOnClickListener { closeHomeContextMenu(overlay) }
         }
-        menu.addView(center, FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
+        panel.addView(center, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        center.translationY = dp(-22).toFloat()
+
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        menu.scaleX = .88f
-        menu.scaleY = .88f
-        menu.alpha = 0f
-        menu.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
+        panel.translationY = dp(70).toFloat()
+        panel.alpha = 0f
+        panel.animate().translationY(0f).alpha(1f).setDuration(280)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.25f)).start()
+    }
+
+    private fun closeHomeContextMenu(overlay: View) {
+        if (overlay.parent !== root) return
+        val panel = (overlay as? FrameLayout)?.getChildAt(0)
+        panel?.animate()?.translationY(dp(60).toFloat())?.alpha(0f)?.setDuration(150)
+            ?.withEndAction { root.removeView(overlay) }?.start()
+            ?: root.removeView(overlay)
     }
 
     private fun showFoldersManager() {
