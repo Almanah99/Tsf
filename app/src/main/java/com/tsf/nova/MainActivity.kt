@@ -3,6 +3,9 @@ package com.tsf.nova
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -113,6 +116,47 @@ class MainActivity : Activity() {
         loadApps()
         loadHomeApps()
         buildInterface()
+        applySavedWallpaper()
+    }
+
+    private fun chooseWallpaper() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        startActivityForResult(intent, 901)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 901 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                getSharedPreferences("nova", MODE_PRIVATE).edit().putString("wallpaper_uri", uri.toString()).apply()
+                applyWallpaper(uri)
+            }.onFailure {
+                Toast.makeText(this, "Не удалось установить обои", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun applySavedWallpaper() {
+        val value = getSharedPreferences("nova", MODE_PRIVATE).getString("wallpaper_uri", null) ?: return
+        runCatching { applyWallpaper(Uri.parse(value)) }
+    }
+
+    private fun applyWallpaper(uri: Uri) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val screenWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val screenHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        var sample = 1
+        while (bounds.outWidth / sample > screenWidth * 2 || bounds.outHeight / sample > screenHeight * 2) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IllegalStateException("Image decode failed")
+        root.background = BitmapDrawable(resources, bitmap)
     }
 
     override fun onResume() {
@@ -149,7 +193,9 @@ class MainActivity : Activity() {
 
         homeLayer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(48), dp(18), dp(18)) }
         homeLayer.addView(TextView(this).apply {
-            text = "TSF NOVA"; textSize = 13f; letterSpacing = .28f; setTextColor(Color.WHITE); alpha = .78f; gravity = Gravity.CENTER
+            text = "TSF NOVA  ·  ОБОИ"; textSize = 13f; letterSpacing = .18f; setTextColor(Color.WHITE); alpha = .85f; gravity = Gravity.CENTER
+            contentDescription = "Выбрать обои"
+            setOnClickListener { chooseWallpaper() }
         }, LinearLayout.LayoutParams(-1, dp(30)))
 
         homeLayer.addView(TextClock(this).apply {
