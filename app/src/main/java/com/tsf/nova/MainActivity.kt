@@ -11,6 +11,8 @@ import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import android.graphics.Color
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.graphics.Typeface
@@ -578,15 +580,28 @@ class MainActivity : Activity() {
                 if (drawerOpen) renderDrawer(search.text?.toString().orEmpty())
                 dialog.dismiss()
                 Toast.makeText(this, if (iconPackPackage == null) "Системные икон    private fun showHomeContextMenu() {
+        if (root.findViewWithTag<View>("nova_radial_menu") != null) return
+        val accent = getSharedPreferences("nova", MODE_PRIVATE)
+            .getInt("accent_color", Color.rgb(55, 125, 255))
         val overlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(190, 5, 8, 18))
+            tag = "nova_radial_menu"
+            setBackgroundColor(Color.argb(178, 3, 7, 18))
             isClickable = true
             setOnClickListener { root.removeView(this) }
         }
         val menu = FrameLayout(this)
-        val menuSize = dp(292)
-        val menuParams = FrameLayout.LayoutParams(menuSize, menuSize, Gravity.CENTER)
-        overlay.addView(menu, menuParams)
+        val menuSize = dp(316)
+        overlay.addView(menu, FrameLayout.LayoutParams(menuSize, menuSize, Gravity.CENTER))
+
+        val ring = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(48, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                setStroke(dp(2), Color.argb(190, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            }
+            elevation = dp(3).toFloat()
+        }
+        menu.addView(ring, FrameLayout.LayoutParams(dp(238), dp(238), Gravity.CENTER))
 
         val actions = listOf(
             Triple("Приложения", "＋", { showAddAppsDialog() }),
@@ -596,16 +611,25 @@ class MainActivity : Activity() {
             Triple("Обои", "▧", { chooseWallpaper() }),
             Triple("Настройки", "⚙", { showLauncherSettings() })
         )
-        val radius = dp(104).toFloat()
+        val radius = dp(112).toFloat()
         actions.forEachIndexed { index, item ->
             val angle = Math.toRadians((-90.0 + index * 60.0))
             val button = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = rounded(Color.argb(225, 40, 51, 83), 38)
-                elevation = dp(8).toFloat()
-                setPadding(dp(5), dp(5), dp(5), dp(5))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(
+                        Color.rgb(55, 72, 112),
+                        Color.rgb(24, 34, 60)
+                    )
+                ).apply {
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(1), Color.argb(190, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                }
+                elevation = dp(9).toFloat()
                 isClickable = true
+                isFocusable = true
                 setOnClickListener {
                     root.removeView(overlay)
                     item.third.invoke()
@@ -615,39 +639,52 @@ class MainActivity : Activity() {
                     textSize = 25f
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
-                }, LinearLayout.LayoutParams(-1, dp(34)))
+                    typeface = Typeface.DEFAULT_BOLD
+                }, LinearLayout.LayoutParams(-1, dp(36)))
                 addView(TextView(this@MainActivity).apply {
                     text = item.first
-                    textSize = 9.5f
+                    textSize = 9f
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
                     maxLines = 1
-                }, LinearLayout.LayoutParams(-1, dp(22)))
+                }, LinearLayout.LayoutParams(-1, dp(20)))
             }
-            val size = dp(76)
-            menu.addView(button, FrameLayout.LayoutParams(size, size, Gravity.CENTER).apply {
-                leftMargin = (kotlin.math.cos(angle) * radius).toInt()
-                topMargin = (kotlin.math.sin(angle) * radius).toInt()
-            })
+            val size = dp(82)
+            menu.addView(button, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            button.translationX = (kotlin.math.cos(angle) * radius).toFloat()
+            button.translationY = (kotlin.math.sin(angle) * radius).toFloat()
+            button.scaleX = .72f
+            button.scaleY = .72f
+            button.alpha = 0f
+            button.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setStartDelay(index * 24L).setDuration(220)
+                .setInterpolator(android.view.animation.OvershootInterpolator(0.8f)).start()
         }
+
         val center = TextView(this).apply {
             text = "TSF\nNOVA"
             textSize = 13f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.rgb(26, 34, 58), 50)
-            elevation = dp(10).toFloat()
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(38, 53, 86), Color.rgb(15, 23, 43))
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(12).toFloat()
             isClickable = true
             setOnClickListener { root.removeView(overlay) }
         }
-        menu.addView(center, FrameLayout.LayoutParams(dp(88), dp(88), Gravity.CENTER))
+        menu.addView(center, FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        menu.scaleX = .82f
-        menu.scaleY = .82f
+        menu.scaleX = .88f
+        menu.scaleY = .88f
         menu.alpha = 0f
-        menu.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
-            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        menu.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
     }
 
     private fun showFoldersManager() {
@@ -888,19 +925,37 @@ class MainActivity : Activity() {
                 contentDescription = "Страница ${index + 1}"
             })
         }
-        if (animate) {
-            homeLayer.animate().cancel()
-            val width = (root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
-            homeLayer.translationX = width * 0.32f * pageAnimationDirection
-            homeLayer.alpha = .78f
-            homeLayer.animate()
-                .translationX(0f)
-                .alpha(1f)
-                .setDuration(320)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+        if (animate) animatePageEntrance(pageAnimationDirection, null)
+    }
+
+    private fun animatePageEntrance(direction: Int, outgoingBitmap: Bitmap?) {
+        val width = (root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
+        val snapshot = outgoingBitmap?.let { bitmap ->
+            ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_XY
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        }
+        if (snapshot != null) root.addView(snapshot, FrameLayout.LayoutParams(-1, -1))
+        homeLayer.animate().cancel()
+        homeLayer.translationX = -direction * width * .24f
+        homeLayer.alpha = .72f
+        homeLayer.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(430)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.15f))
+            .start()
+        snapshot?.let { oldPage ->
+            oldPage.animate()
+                .translationX(direction * width * .24f)
+                .alpha(.88f)
+                .setDuration(430)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.15f))
                 .withEndAction {
-                    homeLayer.translationX = 0f
-                    homeLayer.alpha = 1f
+                    root.removeView(oldPage)
+                    outgoingBitmap?.recycle()
                 }
                 .start()
         }
@@ -909,10 +964,19 @@ class MainActivity : Activity() {
     private fun changePage(direction: Int) {
         val next = (currentPage + direction).coerceIn(0, pageCount - 1)
         if (next == currentPage) return
+        val width = homeLayer.width.takeIf { it > 0 } ?: root.width
+        val height = homeLayer.height.takeIf { it > 0 } ?: root.height
+        val oldPageBitmap = if (width > 0 && height > 0) runCatching {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                homeLayer.draw(Canvas(bitmap))
+            }
+        }.getOrNull() else null
+
         pageAnimationDirection = direction
         currentPage = next
         getSharedPreferences("nova", MODE_PRIVATE).edit().putInt("home_page", currentPage).apply()
-        renderHomePage(true)
+        renderHomePage(false)
+        animatePageEntrance(direction, oldPageBitmap)
     }
 
     private fun renderDrawer(query: String) {
