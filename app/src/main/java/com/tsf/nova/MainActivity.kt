@@ -3,6 +3,8 @@ package com.tsf.nova
 import android.app.Activity
 import android.content.Intent
 import android.content.ComponentName
+import android.content.ClipData
+import android.view.DragEvent
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import android.graphics.Color
@@ -295,7 +297,23 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-1, dp(28)))
 
-        homeGrid = GridLayout(this).apply { columnCount = 4 }
+        homeGrid = GridLayout(this).apply {
+            columnCount = 4
+            setOnDragListener { _, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
+                    DragEvent.ACTION_DROP -> {
+                        val key = event.clipData?.getItemAt(0)?.text?.toString()
+                        val app = apps.firstOrNull { appKey(it) == key }
+                        if (app != null) {
+                            addAppToPage(app, currentPage)
+                            true
+                        } else false
+                    }
+                    else -> true
+                }
+            }
+        }
         homeLayer.addView(homeGrid, LinearLayout.LayoutParams(-1, 0, 1f))
 
         pageDots = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
@@ -344,7 +362,7 @@ class MainActivity : Activity() {
         homeGrid.removeAllViews()
         val pageApps = homeAppKeys.drop(currentPage * pageSize).take(pageSize).mapNotNull { key -> apps.firstOrNull { appKey(it) == key } }
         pageApps.forEach { app ->
-            homeGrid.addView(appTile(app, true), GridLayout.LayoutParams().apply {
+            homeGrid.addView(appTile(app, true, true), GridLayout.LayoutParams().apply {
                 width = 0; height = dp(104); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
             })
         }
@@ -386,11 +404,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun appTile(app: AppEntry, showLabel: Boolean): View {
+    private fun appTile(app: AppEntry, showLabel: Boolean, homeTile: Boolean = false): View {
         val box = LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(3),dp(5),dp(3),dp(5))
             setOnClickListener { launch(app) }
             setOnLongClickListener {
+                if (homeTile) {
+                    val clip = ClipData.newPlainText("TSF Nova app", appKey(app))
+                    startDragAndDrop(clip, View.DragShadowBuilder(this), null, 0)
+                    return@setOnLongClickListener true
+                }
                 val actions = mutableListOf("Открыть", "Закрепить на странице 1", "Закрепить на странице 2", "Закрепить на странице 3")
                 if (homeAppKeys.contains(appKey(app))) actions.add("Убрать с рабочего стола")
                 actions.add("Информация о приложении")
