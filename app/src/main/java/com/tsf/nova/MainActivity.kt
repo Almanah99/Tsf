@@ -782,9 +782,14 @@ class MainActivity : Activity() {
         }
         if (animate) {
             homeGrid.animate().cancel()
-            homeGrid.rotationY = if (currentPage == 0) -18f else 18f
-            homeGrid.alpha = .55f
-            homeGrid.animate().rotationY(0f).alpha(1f).setDuration(220).start()
+            homeGrid.rotationY = 0f
+            homeGrid.translationX = dp(if (currentPage == 0) 22 else -22).toFloat()
+            homeGrid.alpha = .72f
+            homeGrid.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(170)
+                .start()
         }
     }
 
