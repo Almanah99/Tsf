@@ -74,6 +74,34 @@ class MainActivity : Activity() {
     private var drawerOpen = false
     private var currentPage = 0
     private val pageCount = 3
+    private var homeAppKeys: MutableList<String> = mutableListOf()
+
+    private fun appKey(app: AppEntry) = app.packageName + "/" + app.activityName
+
+    private fun saveHomeApps() {
+        getSharedPreferences("nova", MODE_PRIVATE).edit().putString("home_apps", homeAppKeys.joinToString("|")).apply()
+    }
+
+    private fun loadHomeApps() {
+        val saved = getSharedPreferences("nova", MODE_PRIVATE).getString("home_apps", null)
+        homeAppKeys = if (saved == null) apps.take(pageCount * pageSize).map { appKey(it) }.toMutableList()
+            else saved.split("|").filter { key -> apps.any { appKey(it) == key } }.distinct().toMutableList()
+    }
+
+    private fun addAppToPage(app: AppEntry, page: Int) {
+        val key = appKey(app)
+        homeAppKeys.remove(key)
+        val end = minOf((page + 1) * pageSize, homeAppKeys.size)
+        homeAppKeys.add(end, key)
+        saveHomeApps()
+        renderHomePage(false)
+    }
+
+    private fun removeAppFromHome(app: AppEntry) {
+        homeAppKeys.remove(appKey(app))
+        saveHomeApps()
+        renderHomePage(false)
+    }
     private val pageSize = 8
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,6 +111,7 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         currentPage = getSharedPreferences("nova", MODE_PRIVATE).getInt("home_page", 0).coerceIn(0, pageCount - 1)
         loadApps()
+        loadHomeApps()
         buildInterface()
     }
 
@@ -187,7 +216,7 @@ class MainActivity : Activity() {
 
     private fun renderHomePage(animate: Boolean) {
         homeGrid.removeAllViews()
-        val pageApps = apps.drop(currentPage * pageSize).take(pageSize)
+        val pageApps = homeAppKeys.drop(currentPage * pageSize).take(pageSize).mapNotNull { key -> apps.firstOrNull { appKey(it) == key } }
         pageApps.forEach { app ->
             homeGrid.addView(appTile(app, true), GridLayout.LayoutParams().apply {
                 width = 0; height = dp(104); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
@@ -236,12 +265,21 @@ class MainActivity : Activity() {
             orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(3),dp(5),dp(3),dp(5))
             setOnClickListener { launch(app) }
             setOnLongClickListener {
-                android.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle(app.label)
-                    .setItems(arrayOf("Открыть", "Информация о приложении")) { _, which ->
-                        if (which == 0) launch(app) else runCatching {
-                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:${app.packageName}")))
+                val actions = mutableListOf("Открыть", "Закрепить на странице 1", "Закрепить на странице 2", "Закрепить на странице 3")
+                if (homeAppKeys.contains(appKey(app))) actions.add("Убрать с рабочего стола")
+                actions.add("Информация о приложении")
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle(app.label)
+                    .setItems(actions.toTypedArray()) { _, which ->
+                        when (actions[which]) {
+                            "Открыть" -> launch(app)
+                            "Закрепить на странице 1" -> addAppToPage(app, 0)
+                            "Закрепить на странице 2" -> addAppToPage(app, 1)
+                            "Закрепить на странице 3" -> addAppToPage(app, 2)
+                            "Убрать с рабочего стола" -> removeAppFromHome(app)
+                            "Информация о приложении" -> runCatching {
+                                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:" + app.packageName)))
+                            }
                         }
                     }.show()
                 true
