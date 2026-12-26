@@ -95,9 +95,51 @@ class MainActivity : Activity() {
     private var currentPage = 0
     private val pageCount = 3
     private var homeAppKeys: MutableList<String> = mutableListOf()
+    private var dockAppKeys: MutableList<String> = mutableListOf()
     private val homeFolders: MutableMap<String, MutableList<String>> = linkedMapOf()
 
     private fun appKey(app: AppEntry) = app.packageName + "/" + app.activityName
+
+    private fun loadDockApps() {
+        val saved = getSharedPreferences("nova", MODE_PRIVATE).getString("dock_apps", null)
+        val valid = apps.map { appKey(it) }.toSet()
+        dockAppKeys = (saved?.split("|")?.filter { it in valid } ?: apps.take(3).map { appKey(it) })
+            .distinct().take(3).toMutableList()
+        if (dockAppKeys.isEmpty()) dockAppKeys = apps.take(3).map { appKey(it) }.toMutableList()
+    }
+
+    private fun saveDockApps() {
+        getSharedPreferences("nova", MODE_PRIVATE).edit().putString("dock_apps", dockAppKeys.joinToString("|")).apply()
+    }
+
+    private fun showDockPicker() {
+        val choices = apps.toList()
+        val selected = BooleanArray(choices.size) { index -> dockAppKeys.contains(appKey(choices[index])) }
+        android.app.AlertDialog.Builder(this).setTitle("Приложения в панели")
+            .setMultiChoiceItems(choices.map { it.label }.toTypedArray(), selected) { _, which, checked ->
+                val key = appKey(choices[which])
+                if (checked) {
+                    if (dockAppKeys.size < 3) dockAppKeys.add(key)
+                    else Toast.makeText(this, "В панели максимум 3 приложения", Toast.LENGTH_SHORT).show()
+                } else dockAppKeys.remove(key)
+            }
+            .setPositiveButton("Сохранить") { _, _ -> saveDockApps(); renderDock() }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun renderDock() {
+        val dock = homeLayer.getChildAt(homeLayer.childCount - 1) as? LinearLayout ?: return
+        dock.removeAllViews()
+        dockAppKeys.mapNotNull { key -> apps.firstOrNull { appKey(it) == key } }.forEach {
+            dock.addView(appTile(it, false), LinearLayout.LayoutParams(0, dp(64), 1f))
+        }
+        dock.addView(TextView(this).apply {
+            text = "☷"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setOnClickListener { showDrawer() }; contentDescription = "Открыть приложения"
+        }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        dock.setOnLongClickListener { showDockPicker(); true }
+    }
 
     private fun saveHomeApps() {
         getSharedPreferences("nova", MODE_PRIVATE).edit().putString("home_apps", homeAppKeys.joinToString("|")).apply()
@@ -236,6 +278,7 @@ class MainActivity : Activity() {
         appWidgetHost = AppWidgetHost(this, widgetHostId)
         loadApps()
         loadHomeApps()
+        loadDockApps()
         buildInterface()
         applySavedWallpaper()
     }
@@ -568,12 +611,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             background = rounded(Color.argb(65,255,255,255), 28); setPadding(dp(8),dp(8),dp(8),dp(8))
         }
-        apps.take(3).forEach { dock.addView(appTile(it, false), LinearLayout.LayoutParams(0,dp(64),1f)) }
-        dock.addView(TextView(this).apply {
-            text = "☷"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setOnClickListener { showDrawer() }
-            contentDescription = "Открыть приложения"
-        }, LinearLayout.LayoutParams(0,dp(64),1f))
         homeLayer.addView(dock, LinearLayout.LayoutParams(-1,dp(76)))
+        renderDock()
         root.addView(homeLayer, FrameLayout.LayoutParams(-1,-1))
 
         drawerLayer = LinearLayout(this).apply {
