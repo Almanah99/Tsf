@@ -32,35 +32,44 @@ private class LauncherFrameLayout(
     private var startX = 0f
     private var startY = 0f
     private var intercepted = false
-    private val threshold = 48f * resources.displayMetrics.density
+    private val threshold = 36f * resources.displayMetrics.density
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                startX = event.x
-                startY = event.y
-                intercepted = false
-            }
+            MotionEvent.ACTION_DOWN -> { startX = event.x; startY = event.y; intercepted = false }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.x - startX
                 val dy = event.y - startY
-                if (maxOf(abs(dx), abs(dy)) > threshold &&
-                    (abs(dx) > abs(dy) * 1.15f || abs(dy) > abs(dx) * 1.15f)
-                ) {
+                if (abs(dx) > threshold && abs(dx) > abs(dy) * 1.2f) {
                     intercepted = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                if (abs(dy) > threshold && abs(dy) > abs(dx) * 1.2f) {
+                    intercepted = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
             }
+            MotionEvent.ACTION_CANCEL -> intercepted = false
         }
         return super.onInterceptTouchEvent(event)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP && intercepted) {
-            onSwipe(event.x - startX, event.y - startY)
-            performClick()
-            intercepted = false
-            return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_UP -> {
+                if (intercepted) onSwipe(event.x - startX, event.y - startY)
+                intercepted = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                intercepted = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
         }
         return true
     }
@@ -571,6 +580,61 @@ class MainActivity : Activity() {
             .setNeutralButton("Обои") { _, _ -> chooseWallpaper() }
             .show()
     }
+    private fun showHomeContextMenu() {
+        val actions = arrayOf("Добавить приложения", "Добавить виджет", "Темы и иконки", "Обои", "Настройки TSF Nova")
+        android.app.AlertDialog.Builder(this).setTitle("Рабочий стол")
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> showAddAppsDialog()
+                    1 -> pickWidget()
+                    2 -> showThemePicker()
+                    3 -> chooseWallpaper()
+                    4 -> showLauncherSettings()
+                }
+            }.show()
+    }
+
+    private fun showAddAppsDialog() {
+        val pageStart = currentPage * pageSize
+        val choices = apps.filter { !homeAppKeys.contains(appKey(it)) }
+        if (choices.isEmpty()) {
+            Toast.makeText(this, "Нет приложений для добавления", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selected = BooleanArray(choices.size)
+        android.app.AlertDialog.Builder(this).setTitle("Добавить приложения")
+            .setMultiChoiceItems(choices.map { it.label }.toTypedArray(), selected) { _, which, checked -> selected[which] = checked }
+            .setPositiveButton("Добавить") { _, _ ->
+                val additions = choices.filterIndexed { index, _ -> selected[index] }
+                val available = (pageSize - homeAppKeys.drop(pageStart).take(pageSize).size).coerceAtLeast(0)
+                val accepted = additions.take(available)
+                val insertAt = minOf((currentPage + 1) * pageSize, homeAppKeys.size)
+                homeAppKeys.addAll(insertAt, accepted.map { appKey(it) })
+                saveHomeApps()
+                renderHomePage(false)
+                if (additions.size > accepted.size) Toast.makeText(this, "Добавлено " + accepted.size + "; страница заполнена", Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun showLauncherSettings() {
+        val options = arrayOf("Выбрать приложения в Dock", "Темы и наборы иконок", "Обои", "Очистить текущую страницу")
+        android.app.AlertDialog.Builder(this).setTitle("Настройки TSF Nova")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showDockPicker()
+                    1 -> showThemePicker()
+                    2 -> chooseWallpaper()
+                    3 -> {
+                        val start = currentPage * pageSize
+                        val end = minOf(start + pageSize, homeAppKeys.size)
+                        if (start < end) homeAppKeys.subList(start, end).clear()
+                        saveHomeApps()
+                        renderHomePage(false)
+                    }
+                }
+            }.show()
+    }
+
     private fun buildInterface() {
         root = LauncherFrameLayout(this) { dx, dy ->
             if (abs(dx) > abs(dy)) {
@@ -582,10 +646,17 @@ class MainActivity : Activity() {
             }
         }.apply {
             isClickable = true
+            isLongClickable = true
+            setOnLongClickListener { showHomeContextMenu(); true }
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(13,20,39), Color.rgb(35,40,76), Color.rgb(13,18,35)))
         }
 
-        homeLayer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(48), dp(18), dp(18)) }
+        homeLayer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(48), dp(18), dp(18))
+            isLongClickable = true
+            setOnLongClickListener { showHomeContextMenu(); true }
+        }
         homeLayer.addView(TextView(this).apply {
             text = "TSF NOVA  ·  ТЕМЫ И ОБОИ"; textSize = 13f; letterSpacing = .12f; setTextColor(Color.WHITE); alpha = .85f; gravity = Gravity.CENTER
             contentDescription = "Выбрать тему или обои"
@@ -629,6 +700,8 @@ class MainActivity : Activity() {
 
         homeGrid = GridLayout(this).apply {
             columnCount = 4
+            isLongClickable = true
+            setOnLongClickListener { showHomeContextMenu(); true }
             setOnDragListener { _, event ->
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
