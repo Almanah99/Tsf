@@ -97,6 +97,7 @@ class MainActivity : Activity() {
     private var homeAppKeys: MutableList<String> = mutableListOf()
     private var dockAppKeys: MutableList<String> = mutableListOf()
     private val homeFolders: MutableMap<String, MutableList<String>> = linkedMapOf()
+    private val homeFolderNames: MutableMap<String, String> = linkedMapOf()
 
     private fun appKey(app: AppEntry) = app.packageName + "/" + app.activityName
 
@@ -148,6 +149,11 @@ class MainActivity : Activity() {
     private fun loadHomeApps() {
         val prefs = getSharedPreferences("nova", MODE_PRIVATE)
         homeFolders.clear()
+        homeFolderNames.clear()
+        runCatching {
+            val names = org.json.JSONObject(prefs.getString("home_folder_names", "{}") ?: "{}")
+            names.keys().forEach { id -> homeFolderNames[id] = names.optString(id).takeIf(String::isNotBlank) ?: "Папка" }
+        }
         runCatching {
             val stored = org.json.JSONObject(prefs.getString("home_folders", "{}") ?: "{}")
             stored.keys().forEach { id ->
@@ -168,7 +174,36 @@ class MainActivity : Activity() {
     private fun saveHomeFolders() {
         val stored = org.json.JSONObject()
         homeFolders.forEach { (id, members) -> stored.put(id, org.json.JSONArray(members)) }
-        getSharedPreferences("nova", MODE_PRIVATE).edit().putString("home_folders", stored.toString()).apply()
+        val names = org.json.JSONObject()
+        homeFolderNames.forEach { (id, name) -> if (homeFolders.containsKey(id)) names.put(id, name) }
+        getSharedPreferences("nova", MODE_PRIVATE).edit()
+            .putString("home_folders", stored.toString())
+            .putString("home_folder_names", names.toString()).apply()
+    }
+
+    private fun renameFolder(folderId: String) {
+        val field = EditText(this).apply {
+            setSingleLine(true)
+            setText(homeFolderNames[folderId] ?: "Папка")
+            selectAll()
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Название папки").setView(field)
+            .setPositiveButton("Сохранить") { _, _ ->
+                homeFolderNames[folderId] = field.text.toString().trim().ifBlank { "Папка" }
+                saveHomeFolders()
+                renderHomePage(false)
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun dissolveFolder(folderId: String) {
+        val members = homeFolders.remove(folderId) ?: return
+        val index = homeAppKeys.indexOf("folder:" + folderId)
+        homeAppKeys.remove("folder:" + folderId)
+        homeAppKeys.addAll(if (index >= 0) index.coerceAtMost(homeAppKeys.size) else homeAppKeys.size, members)
+        homeFolderNames.remove(folderId)
+        saveHomeFolders()
+        saveHomeApps()
+        renderHomePage(false)
     }
 
     private fun createFolder(firstKey: String, secondKey: String) {
@@ -200,7 +235,7 @@ class MainActivity : Activity() {
     private fun showFolder(folderId: String) {
         val entries = homeFolders[folderId].orEmpty().mapNotNull { key -> apps.firstOrNull { appKey(it) == key } }
         if (entries.isEmpty()) return
-        android.app.AlertDialog.Builder(this).setTitle("Папка")
+        android.app.AlertDialog.Builder(this).setTitle(homeFolderNames[folderId] ?: "Папка")
             .setItems(entries.map { it.label }.toTypedArray()) { _, which -> launch(entries[which]) }
             .setPositiveButton("Закрыть", null).show()
     }
@@ -212,6 +247,13 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(dp(3), dp(5), dp(3), dp(5))
             setOnClickListener { showFolder(folderId) }
+            setOnLongClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle(homeFolderNames[folderId] ?: "Папка")
+                    .setItems(arrayOf("Переименовать", "Разобрать папку")) { _, which ->
+                        if (which == 0) renameFolder(folderId) else dissolveFolder(folderId)
+                    }.show()
+                true
+            }
             setOnDragListener { _, event ->
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
@@ -228,7 +270,7 @@ class MainActivity : Activity() {
             contentDescription = "Открыть папку"
         }, LinearLayout.LayoutParams(dp(54), dp(48)))
         box.addView(TextView(this).apply {
-            text = "Папка (" + members.size + ")"; textSize = 10.5f; gravity = Gravity.CENTER
+            text = (homeFolderNames[folderId] ?: "Папка") + " (" + members.size + ")"; textSize = 10.5f; gravity = Gravity.CENTER
             maxLines = 1; setTextColor(Color.WHITE); setPadding(0, dp(5), 0, 0)
         }, LinearLayout.LayoutParams(-1, dp(24)))
         return box
